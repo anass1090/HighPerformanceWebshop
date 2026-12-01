@@ -1,24 +1,29 @@
-# Results — baseline (version 1)
+# Results — version 1
 
-Measured on 1 December 2026. How to run the tests is in [README.md](README.md).
+How to run the tests is in [README.md](README.md).
 
-**Setup:** PC with 32 CPU cores and 30 GB memory. k6 runs on the same PC as the shop and goes through OmniInfra's
-proxy (`https://shop.anass.test`), like a real visitor would. PHP-FPM has 5 workers (the default), payments take
+**Setup:** my PC (32 threads, 32 GB memory). k6 runs on the same PC and goes through my proxy
+(`https://shop.anass.test`), just like a real visitor. PHP-FPM has the default workers (5) and a payment takes
 300ms.
 
-## Summary
+## In short
 
-- **It oversells in almost every run:** 0–4 extra pairs with 5 workers.
-- **The shop handles at most about 380 requests per second.** Above that, visitors wait in line, and the wait grows
-  with every extra visitor.
-- **From about 1,000 visitors at the same time it's too slow for a real shop:** looking at the page takes up to
-  2 seconds, buying up to 4 seconds. At 5,000 visitors it takes 10–25 seconds. At 10,000, about 6,000 visitors were
-  still waiting in line when the test ended.
-- **A slow payment provider slows down everyone,** also people who only look at the page.
+- The shop sells more than it has in almost every test.
+- It can handle about 380 requests per second, no more. Above that, visitors wait in line.
+- From about 1,000 visitors at the same time it gets even slower, barely usable.
+- A slow payment makes the whole shop slow, even for people who only look.
 
-## The tests
+**How I fix it:**
 
-### checkout.js — 50 buyers, 200 attempts for 100 pairs (5 runs)
+- Keep the stock in Redis, so two buyers can never get the same last pair.
+- Save the order before the payment, so nobody pays without getting an order.
+- Keep database connections open, so the shop handles 3.6 times more visitors (already tested).
+- More workers or Octane(laravel php package), so more visitors can be helped at the same time.
+- Let the buyer pay on Stripe's page (or fake it) and handle the confirmation in a queue, so no worker waits for a payment.
+
+## Test results
+
+### checkout.js: 50 buyers, 200 attempts for 100 pairs (ran 5 times)
 
 | Run | Orders | Oversold | Median | p99   | Requests/s |
 |-----|--------|----------|--------|-------|------------|
@@ -28,10 +33,9 @@ proxy (`https://shop.anass.test`), like a real visitor would. PHP-FPM has 5 work
 | 4   | 103    | 3        | 1.93s  | 3.52s | 28         |
 | 5   | 100    | 0        | 1.64s  | 3.46s | 29         |
 
-Oversold 0–4 pairs in 5 runs. No failed requests. About 100 orders went through in about 7 seconds, around
-15 orders per second, close to the limit of 16 explained under problem 3.
+Oversold 0–4 pairs. About 100 orders in about 7 seconds, so around 15 orders per second.
 
-### browse.js — visitors look, 5% buy (30 seconds)
+### browse.js: visitors look, 5% buy (30 seconds)
 
 | Visitors at once | Looking: median | Looking: p99 | Buying: median | Buying: p99 | Requests/s | Failed |
 |------------------|-----------------|--------------|----------------|-------------|------------|--------|
@@ -39,10 +43,9 @@ Oversold 0–4 pairs in 5 runs. No failed requests. About 100 orders went throug
 | 1,000            | 161ms           | 1.84s        | 389ms          | 731ms       | 291        | 0%     |
 | 5,000            | 7.98s           | 14.36s       | 9.21s          | 15.37s      | 366        | 0%     |
 
-At 200 visitors the shop is fine: buying takes as long as the payment (300ms). At 5,000 the shop is at its limit
-(about 370 requests/s), and someone who only wants to see the page waits 8 seconds.
+At 200 visitors everything is fine. At 5,000, just looking at the page takes 8 seconds.
 
-### spike.js — 0 to many visitors in 10 seconds, all trying to buy (100 pairs)
+### spike.js: 0 to 500–10,000 visitors in 10 seconds, all trying to buy (100 pairs)
 
 | Visitors at peak | Oversold | Median | p95    | p99    | Max   | Requests/s | Failed | Cut off at the end |
 |------------------|----------|--------|--------|--------|-------|------------|--------|--------------------|
@@ -52,209 +55,257 @@ At 200 visitors the shop is fine: buying takes as long as the payment (300ms). A
 | 5,000            | 4        | 8.93s  | 17.72s | 23.87s | 56s   | 287        | 0.06%  | 523                |
 | 10,000           | 3        | 9.71s  | 56.94s | 59.99s | 60s   | 286        | 1.83%  | 5,969              |
 
-"Cut off at the end" are visitors still waiting for an answer when the test ended. k6 stops them, and doesn't count
-their requests as failed.
+"Cut off at the end" means visitors who were still waiting when the test ended. They never got an answer, but k6
+doesn't count them as failed.
 
-What the 10,000 test got back, counted from the proxy's log:
+What the 10,000 test got back (from the proxy's log):
 
-| Answer | Count  | Meaning                                                    |
-|--------|--------|------------------------------------------------------------|
-| 200    | 11,919 | Looked at the product                                      |
-| 409    | 9,588  | Sold out                                                   |
-| 201    | 103    | Ordered                                                    |
-| 504    | 113    | Nginx waited 60 seconds for PHP and gave up                |
-| 502    | 8      | Nginx couldn't get through to PHP                          |
-| 499    | 6,006  | k6 hung up before the answer came                          |
+| Answer | Count  | Meaning                                       |
+|--------|--------|-----------------------------------------------|
+| 200    | 11,919 | Looked at the product                         |
+| 409    | 9,588  | Sold out                                      |
+| 201    | 103    | Ordered                                       |
+| 504    | 113    | Nginx waited 60 seconds for PHP and gave up   |
+| 502    | 8      | Nginx couldn't reach PHP                      |
+| 499    | 6,006  | k6 hung up before the answer came             |
 
-The 1.83% failed (403 requests) is the 113 timeouts, the 8 that couldn't get through, and about 280 where k6's own
-60-second limit ran out before nginx's did. The 499s are mostly the visitors cut off at the end.
+The 1.83% failed are the 113 timeouts, the 8 that couldn't reach PHP, and about 280 where k6 itself gave up after
+60 seconds.
 
-### slow-payment.js — 10 buyers and 20 lookers, payments take 2 seconds
+### slow-payment.js: 10 buyers and 20 lookers, payments take 2 seconds
 
 |         | Median | p99   |
 |---------|--------|-------|
 | Buying  | 4.07s  | 4.74s |
 | Looking | 3.08s  | 3.51s |
 
-Looking normally takes 9ms (see browse.js at 200 visitors). Here it takes 3 seconds, because the 10 buyers hold all
-5 workers while waiting for the payment. 79 orders in 30 seconds is 2.6 per second, close to the limit of
-5 workers ÷ 2 seconds = 2.5.
+79 orders in 30 seconds, so 2.6 orders per second.
 
-## Findings
+## CPU and memory
 
-What the numbers above mean, and what to take from them.
+I ran 3 tests again and recorded every second how much CPU and memory each container used. 100% CPU means 1 full
+CPU thread; my PC has 32.
 
-**1. The shop has one fixed limit: about 380 requests per second.** Every test that went past 1,000 visitors stopped
-at roughly the same number (browse.js 366, spike.js 382–387), whatever the mix of looking and buying. A fixed ceiling
-like that means one thing is the bottleneck. The most likely one is the 5 PHP workers: 5 workers ÷ 380 requests per
-second means each request keeps a worker busy for about 13ms, also requests that don't touch the payment. Those 13ms
-are probably Laravel starting up for every request plus the database queries. *Not proven yet:* CPU and memory per
-container weren't measured, so the database or the CPU could also play a part.
+| Test                 | Requests/s | Shop app (PHP) | Database | k6     | Proxy | Payment | Whole PC busy |
+|----------------------|------------|----------------|----------|--------|-------|---------|---------------|
+| spike.js at 2,500    | 400        | 368%           | 195%     | 11%    | 8%    | 0%      | 20%           |
+| browse.js at 5,000   | 333        | 177% (max 488%) | 67% (max 179%) | 7% | 4% | 2%   | 10% (max 68%) |
+| spike.js at 10,000   | 277        | 339%           | 164%     | 10%    | 8%    | 0%      | 20%           |
 
-**2. Above the limit, the waiting time can be predicted.** Once the shop is full, every extra visitor joins the line,
-and the line moves at 380 requests per second. In spike.js each visitor makes 2 requests and then waits 1 second, so
-with 2,500 visitors each request should wait about (2,500 ÷ 190 visits per second − 1s) ÷ 2 ≈ 6 seconds. The test
-measured 4.8–6.2 seconds. With 5,000 it predicts about 12.5 seconds and measured 9–24. The numbers are a bit lower
-because the test also has a ramp up and down with fewer visitors. This is Little's law from queueing theory: the
-slowness isn't random, it follows from the limit in finding 1.
+These are the middle values while the test was busy. Memory stayed small: the shop app under 100 MB, the database
+under 45 MB. Only k6 used a lot (up to 2.2 GB at 10,000 visitors).
 
-**3. The shop doesn't crash, it gets too slow to use.** Even at 10,000 visitors only 1.83% of requests counted as
-failed, but that's misleading. k6 waits up to 60 seconds for an answer, and a real visitor leaves after a few. At
-10,000, about 6,000 visitors were still waiting when the test ended and never got an answer. So for this shop the
-error rate is the wrong thing to watch; waiting time (p95, p99) shows the problem. That's also why the "stop above
-5% errors" rule in the tests never kicked in.
+**What this shows:**
 
-**4. Past the limit, it even gets a little worse.** At 5,000 and 10,000 visitors the shop handled about 287 requests
-per second instead of 380. *Not explained yet:* it could be the shop struggling with the long line, or k6 using CPU
-on the same PC. Measuring CPU per container would tell.
+- **The 5 workers are the limit.** The shop app uses about 3.7 CPU threads, close to the 5 it can use at most with
+  5 workers. Meanwhile 80% of my PC does nothing. So the PC isn't too slow, the shop just can't use it.
+- **The database is a bigger part than I thought:** about 2 CPU threads. My guess was that PHP opens a new database
+  connection for every request, which is expensive for Postgres. The next test proves it.
+- **k6 and the proxy are not the problem.** k6 used about 10% of one thread, so running it on the same PC didn't
+  hold the shop back.
 
-**5. Faster could mean more overselling.** The overselling stayed at 0–4 pairs only because 5 workers run at the same
-time, so at most 5 buyers can read the stock together. Giving the shop 50 workers to make it faster lets up to 49
-extra pairs be sold. Speed and correctness are linked: the overselling has to be fixed before, or together with,
-adding workers.
+## Database connections test
 
-**6. One slow outside service slows down the whole shop.** With 2-second payments, looking at the page went from 9ms
-to 3 seconds, although looking doesn't use the payment at all. The buyers held all 5 workers while waiting. The real
-flaw is that the payment happens while the buyer waits, inside the request.
+The CPU test made me think the database connections were a big cost, so I tested it. Normally PHP opens a new
+connection to the database for every request and closes it at the end. With "persistent connections" every worker
+keeps its connection open and reuses it. I ran spike.js at 2,500 visitors twice each way.
 
-**7. Below the limit, the shop is fine.** At 200 visitors looking took 9ms (median) and buying took as long as the
-payment, 315ms. The problems only appear under load, which is why load testing matters.
+|                            | Normal (new connection each time) | Persistent connections |
+|----------------------------|-----------------------------------|------------------------|
+| Connections opened         | 17,193 for 17,192 requests        | 3–6 in total           |
+| Requests per second        | 374–393                           | **1,396–1,408**        |
+| Median wait                | 4.53–4.94s                        | **0.83–0.85s**         |
+| p99                        | 6.39–6.78s                        | 3.76–4.73s             |
+| Database CPU               | about 190%                        | **about 26%**          |
+| Shop app CPU               | about 370%                        | about 480%             |
+| Oversold                   | 3–4                               | 3–4                    |
 
-### What this means for the next version
+**What this shows:**
 
-The two worst problems aren't about speed: selling more than there is (problem 1) and money going wrong around the
-payment (problem 6). Both get worse under load, and making the shop faster first would make the overselling worse
-(finding 5). So the order is: first make it correct, then make it fast.
+- **Opening connections was most of the work.** One setting made the shop handle 3.6 times more requests. Per
+  request a worker now needs about 3.6ms instead of 13ms, so about 9ms of every request was only opening a
+  database connection.
+- **The workers were waiting after all.** Before, they used about 3.7 of their 5 threads, because part of the time
+  they waited for the database to set up a connection. Now they use all 5 (480%), so the 5 workers are the limit
+  again, but a much higher one.
+- **The overselling stays the same.** Still 5 workers reading the stock at once, so still 3–4 extra. Faster doesn't
+  fix it.
 
-**Before starting:** measure CPU and memory per container during a test (`docker stats`). That shows whether the
-limit really is the workers (finding 1), so later versions can be compared properly.
+The setting is off in the baseline, so all other results stay comparable. To switch it on:
+`DB_PERSISTENT=true docker compose up -d app`.
 
-**Version 2: Redis, correct first.**
-- **Reserve the stock in Redis with `DECR`.** Taking one off and reading the result is a single step, so two buyers
-  can never get the last pair. The pair is reserved before the payment, and given back with `INCR` if the payment
-  doesn't go through. This fixes the overselling without a lock, so nobody waits for each other.
-- **A pending order first.** Save the order as "pending" before paying, and only mark it "paid" once the payment is
-  confirmed. Then there's never a payment without an order.
-- **Cache the product in Redis, and measure what it gains.** Probably less than you'd hope: a cached answer is fast,
-  but the request still waits for one of the 5 workers first. That's still a useful finding, because it shows where
-  the time really goes.
+## Problems
 
-**Version 3: more workers or Laravel Octane** (the high-concurrency experiment). Attacks the 380 limit (finding 1)
-directly. Octane keeps Laravel in memory instead of starting it for every request. Safe to do now, because the
-overselling is fixed.
+Problems 3, 4, 6 and 7 partly come from my fake payment: my shop charges the payment itself, inside the order
+request. A real shop with Stripe lets the buyer pay on Stripe's page and gets a confirmation back later (see
+"How real Stripe works"). That already solves a big part of those problems, so each of them says what's left with
+real Stripe.
 
-**Version 4: payments outside the request, like real Stripe** (the Kafka/queue experiment). The buyer pays at the
-provider, and the confirmation comes back later, like a Stripe webhook. A queue takes in those confirmations and a
-worker marks the orders paid. Fixes findings 3 and 6: no worker waits for a payment anymore, so a slow payment
-provider no longer holds up the shop. See "With real Stripe" under problem 6.
+**1. The shop sells more than it has.**
+Two buyers can read the stock at the same moment. With 1 pair left they both see "1", both pay and both get an order.
+*In the results:* oversold 0–4 pairs in checkout.js and 3–4 in every spike.js run. It's never more than 4, because
+only 5 workers run at once.
 
-## Why this wouldn't work as a real shop with lots of visitors
+**2. Only 5 visitors can be helped at the same time.**
+PHP-FPM has 5 workers and every request needs one. Visitor number 6 waits until a worker is free, even if they only
+want to look. That gives the shop a hard limit.
+*In the results:* every big test stops at about 380 requests per second (browse.js 366, spike.js 382–387). Above that
+the waiting just grows: 8 seconds to look at 5,000 visitors, and at 10,000 almost 6,000 visitors never got an answer.
 
-**1. It sells more than it has.** Two buyers can read the same stock at the same moment and both get the last pair.
-Under load this happens in almost every run (checkout.js: 0–4 extra, spike.js: 3–4 extra).
+**3. A worker does nothing while it waits for the payment.**
+PHP does one request per worker, from start to end. When it calls the payment provider it just waits, and the worker
+can't help anyone else. With 5 workers and 300ms per payment, the shop can do about 16 orders per second at most
+(5 ÷ 0.3s).
+*In the results:* checkout.js did about 15 orders per second. With 2-second payments it did 2.6 per second, where
+the limit is 5 ÷ 2 = 2.5.
+*With real Stripe:* much smaller. The worker only waits for the quick "start a payment" call; the paying itself happens
+on Stripe's page.
 
-**2. Only 5 people can be served at the same time.** PHP-FPM runs 5 workers, and each request takes one. A 6th
-visitor waits in line until a worker is free, also someone who only wants to see the page. This is most likely why the
-shop stops at about 380 requests per second (see finding 1).
+**4. A slow payment provider makes the whole shop slow.**
+If payments are slow, the buyers keep all 5 workers busy, and people who only look have to wait for them.
+*In the results:* with 2-second payments, looking took 3 seconds instead of 9ms (slow-payment.js vs browse.js at 200).
+*With real Stripe:* smaller, but not gone. If Stripe itself is slow to start payments, workers still wait for that.
 
-**3. Every order keeps a worker busy for the whole payment.** PHP handles one request per worker from start to
-finish. When it calls the payment provider it stops and waits for the answer, and the worker can't do anything else
-meanwhile. With 5 workers and 300ms per payment that's at most about 16 orders per second (5 ÷ 0.3s), however fast
-the server is.
+**5. Every visit goes to the database.**
+Looking at the product runs 2 database queries every time, with no cache, even though the answer is almost always
+the same.
+On top of that, PHP opens a brand new connection to the database for every request, and that's the expensive part.
+*In the results:* 17,193 connections for 17,192 requests. Keeping them open made the shop handle 3.6 times more
+requests (see "Database connections test").
 
-**4. A slow payment provider makes the whole shop slow.** With 2-second payments, people who only look at the page
-waited 3 seconds instead of 9ms (slow-payment.js). The payment call gives up after 10 seconds, so a provider that
-doesn't answer at all would make it worse.
+**6. Someone can pay and get no order.**
+The shop charges first and saves the order after. If the payment takes longer than 10 seconds, the shop gives up and
+calls it "failed", but the provider usually still charges. The same happens if the app crashes, or if the database
+goes down, right after the payment. The buyer paid, the shop has no order, and the app has no record of the payment
+at all.
+*In the results:* didn't happen, because payments never took longer than 10 seconds and nothing crashed. It follows
+from the code.
+*With real Stripe:* mostly solved. Stripe keeps sending the confirmation until my app has saved it, for up to 3 days.
+What's left is saving a "pending" order before the buyer pays, so the confirmation has an order to belong to (fix 2).
 
-**5. Every visitor hits the database.** `GET /api/product` runs 2 database queries each time (the product, and
-counting its orders), with no cache. Every visitor who opens the page goes through PHP and the database, even though
-the answer is almost always the same.
+**7. Someone can order and think it failed, and then pay twice.**
+When nginx gives up after 60 seconds, PHP keeps going and still charges and saves the order. The buyer sees an error,
+tries again and pays a second time.
+*In the results:* didn't happen. In the 10,000 test the stock was gone before the waits got long (103 orders and
+exactly 103 "ordered" answers). With much more stock it would.
+*With real Stripe:* solved. The buyer sees Stripe's own confirmation, so a slow shop can't make a payment look failed.
 
-**6. Money can go wrong around the payment.** The shop charges the payment provider itself, inside the order
-request, and only saves the order after that. Two things can go wrong:
+## Fixes
 
-- **Paid, but no order.** If the payment takes longer than 10 seconds, the shop gives up (`Http::timeout(10)`) and
-  treats it as failed. But "no answer" doesn't mean "not paid": a real provider usually finishes the charge anyway.
-  The same happens if the app crashes or restarts between the payment and saving the order. The buyer has paid and
-  the shop has no order. In effect, the shop takes the money and gives nothing.
-- **Ordered, but the buyer thinks it failed.** When nginx gives up after 60 seconds (504), PHP keeps running, still
-  charges and saves the order. The buyer sees an error, and if they try again they pay twice.
+I fix correctness first and speed after, because a faster shop oversells more: 50 workers means up to 49 extra pairs.
 
-Neither happened in these tests: payments never took longer than 10 seconds, and in the 10,000 test the stock was
-gone before the waits got long (103 orders and exactly 103 "ordered" answers). With slower payments or much more
-stock, they would. They come from how the baseline does payments, so they're explained here instead of tested.
+**Fix 1: reserve the stock in Redis** (version 2). Fixes **problem 1**.
+Redis has `DECR`: take one off and get the new number back, in one step. Two buyers can never get the same number, so
+never the same last pair. If you get 0 or more you have a pair, below 0 means sold out. If the payment doesn't go
+through, `INCR` gives the pair back. No lock is needed, so nobody waits for anyone.
 
-### With real Stripe
+**Fix 2: save a "pending" order before the payment** (version 2). Fixes **problems 6 and 7**.
+The order is saved as "pending" first and only becomes "paid" once the payment is confirmed. Then a payment without an
+order can't exist anymore. The page also sends a unique key with every purchase. If the same key comes in again, the
+shop returns the existing order instead of charging again. With real Stripe the "pending order first" part is still
+needed; the unique key Stripe already handles for me.
 
-A real shop doesn't charge the card from its own server inside the order request, like the baseline does. With
-Stripe it works like this:
+**Fix 3: less database work** (version 2). Fixes **problem 5**.
+- **Keep database connections open** (persistent connections). Already tested: 3.6 times more requests per second,
+  from one setting. With Octane (fix 4) this happens by itself. With many workers or servers you'd use a connection
+  pooler like PgBouncer, because Postgres can't handle thousands of open connections.
+- **Cache the product in Redis,** so looking doesn't need the database at all. Now that connections are cheap, I
+  expect this to gain less, but measuring it shows where the rest of the time goes.
 
-1. The shop asks Stripe to start a payment (a "PaymentIntent" or "Checkout Session"). That's quick, nothing is
-   charged yet.
-2. The buyer pays on Stripe's own page or form, outside the shop.
-3. Stripe shows the buyer whether it worked, and separately sends the shop a confirmation (a "webhook").
-4. Only then does the shop mark the order as paid.
+**Fix 4: more workers, or Laravel Octane** (version 3). Fixes **problem 2**.
+More workers means more visitors at the same time. Octane keeps Laravel in memory instead of starting it for every
+request, so each request is quicker. Both should raise the 380 limit, and there's room for it: 80% of my PC did
+nothing during the tests. Only safe after fix 1, otherwise it oversells more.
 
-That takes care of most of the above. The buyer sees Stripe's own confirmation, so a slow shop can't make a payment
-look failed. If the shop is down or overloaded, Stripe keeps sending the webhook for up to 3 days, so the
-confirmation isn't lost. And no worker waits for the payment.
+**Fix 5: pay outside the request, like real Stripe, with a queue** (version 4). Fixes **problems 3 and 4**, and
+makes **6 and 7** fully safe.
+The buyer pays at the payment provider, not through my worker. The provider sends a confirmation back later (a
+webhook), which goes into a queue, and a separate worker marks the order paid. No worker waits for a payment anymore,
+so slow payments can't hold up the shop.
 
-**What can still go wrong inside the app:**
+## How real Stripe works
 
-- **The stock is gone by the time the payment is confirmed.** Paying takes the buyer a minute or more, and in that
-  time others can buy the last pairs. Then the shop has to refund. That's why real shops reserve a pair before the
-  payment (for example for 10 minutes) and release it if no payment comes in. This is the overselling problem again,
-  now with money attached.
-- **The same webhook arrives twice.** Stripe can send a webhook more than once. The shop has to recognise it (by the
-  payment's ID) and not count the order twice.
-- **The webhooks pile up.** On Black Friday thousands of confirmations come in at once. If handling them is slow,
-  orders stay "pending" for a long time. That's where the queue in version 4 comes in.
-- **A pending order is never confirmed.** The buyer closes the page halfway through. The shop has to clean up old
-  pending orders and give their reserved pairs back.
+A real shop doesn't charge the card from its own server like my first version does:
 
-The fake payment provider in this project is a stand-in for "a slow outside call during the request". It shows the
-performance problem well (problems 3 and 4), but it's simpler than how Stripe really works.
+1. The shop asks Stripe to start a payment. Quick, nothing is charged yet.
+2. The buyer pays on Stripe's own page, outside my app.
+3. Stripe shows the buyer if it worked, and sends my app a confirmation (a webhook).
+4. My app marks the order as paid.
 
-## Limits of these measurements
+Because the buyer sees Stripe's own confirmation, my app can't make a payment look failed. If my app is down, Stripe
+keeps sending the webhook for up to 3 days.
 
-- **k6 runs on the same PC as the shop,** so at high numbers they compete for CPU and memory. Running k6 from another
-  machine would be more accurate for the 5,000 and 10,000 tests.
-- **Each test ran once,** except checkout.js. The times move a bit from run to run; the overselling moves a lot.
-- **Only 5 PHP workers.** More workers would raise the 380 requests/s limit, and probably the overselling too.
+**What can still go wrong in my app, and the fix:**
 
-## Reading the results
+| Problem                                                                 | Fix                                                                 |
+|-------------------------------------------------------------------------|---------------------------------------------------------------------|
+| The stock is gone by the time the payment is confirmed (paying takes a while) | Reserve the pair before paying (fix 1), for example for 10 minutes |
+| Stripe sends the same webhook twice                                      | Look up the payment's ID first and skip it if it's already done     |
+| On Black Friday thousands of webhooks come in at once                    | Put them in a queue and handle them one by one (fix 5)              |
+| The buyer leaves halfway and the order stays "pending"                   | Clean up old pending orders and give their pairs back               |
 
-The most important line is `http_req_duration`, how long each request took:
+## What if Redis or the database is down?
 
-```
-http_req_duration: avg=1.68s med=1.66s p(90)=3.17s p(95)=3.19s p(99)=3.48s max=3.48s
-```
+**In the first version:** if the database goes down during the payment, the payment goes through but saving the order
+fails. The buyer gets an error, and the only one who knows about the payment is the provider. That's problem 6.
 
-Put all requests in order from fastest to slowest:
+**With real Stripe and the fixes:**
 
-- **avg**: the average. It hides slow requests, so don't rely on it alone.
-- **med**: the one in the middle. Half the requests were faster than this.
-- **p(90)**: 90% of requests were faster than this.
-- **p(95)**: 95% of requests were faster than this.
-- **p(99)**: 99% of requests were faster than this, only the slowest 1% took longer. This shows what the unluckiest
-  users go through, which is why it's the number to improve.
-- **max**: the slowest request.
+- **Database down when the webhook arrives:** my app can't save the order, so it tells Stripe "error" instead of "OK".
+  Stripe tries again later, so once the database is back the order goes through. My app only says "OK" after it
+  really saved the order.
+- **Redis down before paying:** the shop can't reserve a pair, so it shows an error before anyone pays. Annoying, but
+  nobody loses money.
+- **Redis restarts and loses everything:** the stock counter is gone, so it could oversell again. Redis is only a fast
+  copy: it saves its data to disk, or I rebuild the counter from the database (starting stock minus paid and pending
+  orders).
+- **Down for a long time:** the reservation runs out and the pair goes to someone else. When the confirmation finally
+  gets through there's no pair left, so the shop refunds the buyer.
 
-Why not just the average? If 99 requests take 10ms and 1 takes 10 seconds, the average is about 110ms and looks fine,
-but 1 in every 100 users waited 10 seconds.
+**The rule:** Stripe knows the truth about the money, the database knows the truth about the orders, and Redis is only
+a fast copy. Saving "this was paid" must be something I can retry safely: doing it twice changes nothing.
 
-`browse.js` and `slow-payment.js` show looking and buying on separate lines. If k6 says a threshold was crossed, that
-kind of request took over 1 second for the slowest 1%. That's a result, not a broken test.
+## What I learned
 
-### Failed requests
+- **One limit decides everything.** Every big test stopped at about 380 requests per second. That's 5 workers at
+  about 13ms per request, while 80% of my PC did nothing.
+- **Most of those 13ms was opening database connections.** Keeping them open took it down to about 3.6ms, and the
+  shop went from about 385 to about 1,400 requests per second. Without measuring I would have guessed wrong: I
+  thought it was mostly Laravel starting up.
+- **Above the limit you can predict the wait.** The line moves at 380 per second, so more visitors means a longer
+  line. With 2,500 visitors that predicts about 6 seconds per request, and I measured 4.8–6.2. This is called
+  Little's law.
+- **The shop doesn't crash, it gets too slow to use.** Only 1.83% of requests failed at 10,000 visitors, but almost
+  6,000 never got an answer. So I look at the waiting time (p95, p99), not at the errors.
+- **Past the limit it gets a bit worse:** about 280 requests per second instead of 400. It isn't k6 (it used almost no
+  CPU). My best guess: when nginx gives up on a request after 60 seconds, PHP still does the work, so workers spend
+  time on answers nobody receives. Not proven.
+- **Below the limit the shop is fine.** 9ms to look and 315ms to buy at 200 visitors. The problems only show under
+  load.
 
-`http_req_failed` counts real errors only, like a crash (500) or a timeout. k6 normally counts every answer outside
-200–399 as failed, so "Sold out" (409) would count too, and half the test would look broken. The
-`http.expectedStatuses(200, 201, 409)` line in each test tells k6 those answers are normal.
+## Limits of these tests
 
-### Overselling changes every run
+- k6 runs on the same PC as the shop. It used very little CPU, so that didn't matter here.
+- Most tests ran once. Only checkout.js ran 5 times.
+- The fake payment provider is simpler than real Stripe. It's there to show "a slow outside call", not the full
+  payment flow.
 
-One run might oversell 1 pair, the next 3. That's chance: it depends on how many PHP workers happen to read the stock
-while the last pairs are being paid for. PHP-FPM runs 5 workers, so it can oversell at most 4.
+## How to read the numbers
 
-So one run doesn't prove much. Run the test a few times and write down the range, like the 5 checkout.js runs above.
+`http_req_duration` is how long each request took. Put all requests in order from fast to slow:
+
+- **avg**: the average. Hides slow requests, so don't trust it alone.
+- **med**: the middle one. Half were faster.
+- **p(90)**, **p(95)**: 90% or 95% were faster.
+- **p(99)**: 99% were faster, only the slowest 1% took longer. This is what the unluckiest visitors get, so it's the
+  number to improve.
+- **max**: the slowest one.
+
+Why not the average? If 99 requests take 10ms and 1 takes 10 seconds, the average is 110ms and looks fine, but 1 in
+100 people waited 10 seconds.
+
+`http_req_failed` only counts real errors (a crash or a timeout). "Sold out" (409) is a normal answer, so the tests
+tell k6 not to count it with `http.expectedStatuses(200, 201, 409)`.
+
+The overselling changes every run, because it's chance: it depends on how many workers happen to read the stock at
+the same moment. That's why I ran checkout.js 5 times and wrote down the range.

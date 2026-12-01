@@ -20,6 +20,7 @@ services:
       SESSION_DRIVER: file
       CACHE_STORE: file
       PAYMENT_URL: http://payment:4000
+      DB_PERSISTENT: ${DB_PERSISTENT:-false} # keep database connections open: DB_PERSISTENT=true docker compose up -d app
     networks:
       - default
       - omnifexit-network

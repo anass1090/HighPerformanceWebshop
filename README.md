@@ -67,6 +67,13 @@ docker compose run --rm --name webshop-k6 k6 run /scripts/slow-payment.js
 docker compose up -d payment
 ```
 
+To test with database connections kept open (off in the baseline, see RESULTS.md):
+
+```bash
+DB_PERSISTENT=true docker compose up -d app   # on
+docker compose up -d app                      # back to normal
+```
+
 ### Graphs
 
 While a test runs, https://shop-k6.anass.test shows live graphs. OmniInfra's proxy sends that address to the
