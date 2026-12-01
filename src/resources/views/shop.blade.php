@@ -164,7 +164,6 @@
         }
 
         fetchProduct();
-        setInterval(fetchProduct, 2000);
     </script>
 </body>
 </html>

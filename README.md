@@ -1,7 +1,7 @@
 # HighPerformanceWebshop
 
 A web shop with one product (a sneaker, 100 pairs) and a buy button. It's built to be load tested, so later versions
-can be measured against it.
+can be measured against it. What the tests found, and how to read them, is in [RESULTS.md](RESULTS.md).
 
 ## How an order works
 
@@ -12,7 +12,7 @@ can be measured against it.
 3. Take one off the stock and save the order.
 
 Nothing stops two buyers from reading the stock at the same moment. With 1 pair left, both see "1", both pay and both
-get an order, so the shop sells more than it has and the stock goes below zero. The load test shows this.
+get an order, so the shop sells more than it has.
 
 ## Stack
 
@@ -24,7 +24,7 @@ get an order, so the shop sells more than it has and the stock goes below zero. 
 | `k6`               | Load test, only runs when you ask for it      |
 
 There is no Nginx in this project. OmniInfra's `omnifexit-proxy` serves `https://shop.anass.test` and talks to
-`webshop-app` directly (block 15 in `OmniInfra/docker/nginx/default.conf`).
+`webshop-app` directly (block 17 in `OmniInfra/docker/nginx/default.conf`).
 
 ## Start
 
@@ -36,53 +36,41 @@ docker compose exec app php artisan migrate --seed
 
 Open https://shop.anass.test.
 
-## Load test
+## Load tests
 
 ```bash
-docker compose run --rm --name webshop-k6 k6
+docker compose run --rm --name webshop-k6 k6                            # checkout.js
+docker compose run --rm --name webshop-k6 k6 run /scripts/browse.js     # any other test
 ```
 
-It sets the stock to 100, sends 50 buyers who each try to order 4 times (200 attempts) and prints the result.
+| File              | What it does                                                             |
+|-------------------|--------------------------------------------------------------------------|
+| `checkout.js`     | 50 buyers, 200 attempts for 100 pairs                                    |
+| `browse.js`       | Visitors open the page, read for 3–8 seconds, 5% buy, then a new one comes (200 at a time) |
+| `spike.js`        | 0 to many visitors in 10 seconds, all trying to buy (500 visitors)       |
+| `slow-payment.js` | Buyers and lookers at the same time while payments are slow              |
+
+For more visitors in `browse.js` or `spike.js`, add `-e`:
+
+```bash
+docker compose run --rm --name webshop-k6 k6 run -e VISITORS=5000 /scripts/browse.js
+docker compose run --rm --name webshop-k6 k6 run -e PEAK_VISITORS=5000 /scripts/spike.js
+```
+
+Both stop by themselves once more than 5% of requests fail.
+
+`slow-payment.js` needs a slow payment provider. Start it with a longer delay first and set it back afterwards:
+
+```bash
+DELAY_MS=2000 docker compose up -d payment
+docker compose run --rm --name webshop-k6 k6 run /scripts/slow-payment.js
+docker compose up -d payment
+```
 
 ### Graphs
 
-While the test runs, https://shop-k6.anass.test shows live graphs. OmniInfra's proxy sends that address to the
+While a test runs, https://shop-k6.anass.test shows live graphs. OmniInfra's proxy sends that address to the
 container named `webshop-k6`, so keep `--name webshop-k6`. When the test ends the page goes away (502).
 
-When the test is done, k6 saves the same graphs to `reports/report.html`, which you can open in any browser. Each
-test run overwrites it, so rename the file to keep it (for example `reports/baseline.html`) before the next run.
-
-## Reading the results
-
-The most important line is `http_req_duration`, how long each request took:
-
-```
-http_req_duration: avg=1.68s med=1.66s p(90)=3.17s p(95)=3.19s p(99)=3.48s max=3.48s
-```
-
-Put all requests in order from fastest to slowest:
-
-- **avg**: the average. It hides slow requests, so don't rely on it alone.
-- **med**: the one in the middle. Half the requests were faster than this.
-- **p(90)**: 90% of requests were faster than this.
-- **p(95)**: 95% of requests were faster than this.
-- **p(99)**: 99% of requests were faster than this, only the slowest 1% took longer. This shows what the unluckiest
-  users go through, which is why it's the number to improve.
-- **max**: the slowest request.
-
-Why not just the average? If 99 requests take 10ms and 1 takes 10 seconds, the average is about 110ms and looks fine,
-but 1 in every 100 users waited 10 seconds.
-
-### Failed requests
-
-`http_req_failed` counts real errors only, like a crash (500) or a timeout. k6 normally counts every answer outside
-200–399 as failed, so "Sold out" (409) would count too, and half the test would look broken. The
-`http.expectedStatuses(200, 201, 409)` line in `k6/checkout.js` tells k6 those answers are normal.
-
-### Overselling changes every run
-
-One run might oversell 1 pair, the next 3. That's chance: it depends on how many PHP workers happen to read the stock
-while the last pairs are being paid for. PHP-FPM runs 5 workers, so it can oversell at most 4.
-
-So one run doesn't prove much. Run the test a few times and write down the range, for example "oversold 1–3 pairs in
-5 runs".
+When the test is done, k6 saves the same graphs to `reports/report.html`. Each test run overwrites it, so rename the
+file to keep it (for example `reports/baseline.html`) before the next run.

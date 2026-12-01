@@ -50,7 +50,7 @@ services:
     volumes:
       - ./fake-payment:/app:ro
     environment:
-      DELAY_MS: 300
+      DELAY_MS: ${DELAY_MS:-300} # slower payments: DELAY_MS=2000 docker compose up -d payment
 
   # Only runs when asked: docker compose run --rm --name webshop-k6 k6
   # The name has to be webshop-k6, because omnifexit-proxy sends https://shop-k6.anass.test there.
