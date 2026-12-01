@@ -1,0 +1,78 @@
+# The shop has no web server of its own: OmniInfra's omnifexit-proxy serves https://shop.anass.test and sends
+# requests straight to webshop-app over FastCGI. Start OmniInfra first.
+services:
+  app:
+    build: ./docker/php
+    container_name: webshop-app
+    user: '1000:1000' # your user, so it can write storage/ and files it makes (vendor/) stay yours
+    volumes:
+      - ./src:/var/www/html
+    environment:
+      APP_ENV: local
+      APP_DEBUG: 'false'
+      APP_URL: https://shop.anass.test
+      APP_KEY: 'base64:Fc1BhtwbpLg4XYQHv2f11lMbM7wQV54AgTlVNLhEGUY=' # local only
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_DATABASE: webshop
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      PAYMENT_URL: http://payment:4000
+    networks:
+      - default
+      - omnifexit-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payment:
+        condition: service_started
+
+  # Its own database rather than omnifexit-database, so load tests don't slow down the other OmniInfra services.
+  postgres:
+    image: postgres:16-alpine
+    container_name: webshop-postgres
+    environment:
+      POSTGRES_DB: webshop
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  payment:
+    image: node:22-alpine
+    container_name: webshop-payment
+    command: ['node', '/app/server.js']
+    volumes:
+      - ./fake-payment:/app:ro
+    environment:
+      DELAY_MS: 300
+
+  # Only runs when asked: docker compose run --rm --name webshop-k6 k6
+  # The name has to be webshop-k6, because omnifexit-proxy sends https://shop-k6.anass.test there.
+  k6:
+    image: grafana/k6:latest
+    profiles: ['loadtest']
+    command: ['run', '/scripts/checkout.js']
+    user: '1000:1000' # your user, so it can write the report into reports/
+    environment:
+      K6_WEB_DASHBOARD: 'true'                         # live graphs on https://shop-k6.anass.test while the test runs
+      K6_WEB_DASHBOARD_HOST: 0.0.0.0                   # listen outside the container too, so the proxy can reach it
+      K6_WEB_DASHBOARD_PERIOD: 1s                     # update the graphs every second (default 10s, longer than the test)
+      K6_WEB_DASHBOARD_EXPORT: /reports/report.html    # save the graphs as one HTML file when the test ends
+    volumes:
+      - ./k6:/scripts:ro
+      - ./reports:/reports
+    extra_hosts:
+      - 'shop.anass.test:host-gateway' # reach omnifexit-proxy through the host's port 443
+    networks:
+      - default
+      - omnifexit-network
+
+networks:
+  omnifexit-network:
+    external: true
