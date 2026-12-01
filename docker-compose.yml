@@ -1,0 +1,73 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: sneaker-drop-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - default
+      - omnifexit-network
+
+  app:
+    build:
+      context: ./docker/php
+    container_name: sneaker-drop-app
+    volumes:
+      - ./src:/var/www/html
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=false
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=sneaker_drop
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - MOCK_STRIPE_URL=http://mock-stripe:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-stripe:
+        condition: service_started
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: sneaker-drop-postgres
+    environment:
+      - POSTGRES_DB=sneaker_drop
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  mock-stripe:
+    image: node:22-alpine
+    container_name: sneaker-drop-mock-stripe
+    working_dir: /app
+    command: ["node", "server.js"]
+    volumes:
+      - ./mock-stripe:/app:ro
+    environment:
+      - DELAY_MS=300
+      - RATE_LIMIT_PER_SEC=100
+      - DECLINE_RATE=0.05
+
+  k6:
+    image: grafana/k6:latest
+    profiles: ["loadtest"]
+    volumes:
+      - ./k6:/scripts:ro
+    depends_on:
+      - nginx
+
+networks:
+  omnifexit-network:
+    external: true
