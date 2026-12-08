@@ -31,7 +31,7 @@ export const options = {
   },
 };
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 409));
+http.setResponseCallback(http.expectedStatuses(200, 201, 402, 409));
 
 export function setup() {
   http.post(`${BASE_URL}/api/reset`, JSON.stringify({ stock: SET_STOCK }), {
@@ -47,12 +47,14 @@ export default function () {
     headers: { Accept: 'application/json' },
     timeout: '60s',
   });
-  check(order, { 'ordered or sold out': (r) => r.status === 201 || r.status === 409 });
+  check(order, { 'ordered, declined or sold out': (r) => [201, 402, 409].includes(r.status) });
 
   sleep(1);
 }
 
 export function teardown() {
   const product = http.get(`${BASE_URL}/api/product`).json();
-  console.log(`Orders: ${product.orders} for ${SET_STOCK} pairs, stock left: ${product.stock}, oversold: ${Math.max(0, product.orders - SET_STOCK)}`);
+  // Paid and pending orders both hold a pair. Every pair is either still in stock or in one of those orders.
+  const taken = product.orders + (product.pending || 0);
+  console.log(`Paid: ${product.orders}, pending: ${product.pending || 0}, failed: ${product.failed || 0} for ${SET_STOCK} pairs, stock left: ${product.stock}, oversold: ${Math.max(0, taken - SET_STOCK)}, pairs add up: ${product.stock + taken === SET_STOCK}`);
 }

@@ -1,18 +1,26 @@
 # HighPerformanceWebshop
 
 A web shop with one product (a sneaker, 100 pairs) and a buy button. It's built to be load tested, so later versions
-can be measured against it. What the tests found, and how to read them, is in [RESULTS.md](RESULTS.md).
+can be measured against it.
 
-## How an order works
+- [RESULTS.md](RESULTS.md): version 1, what the tests found and how to read them
+- [PLAN.md](PLAN.md): feedback and the next versions
+- [RESULTS-v2.md](RESULTS-v2.md): version 2, no more overselling
+
+## How an order works (version 2)
 
 `POST /api/order` in `src/app/Http/Controllers/ShopController.php`:
 
-1. Read the stock. If it's 0, answer "Sold out".
-2. Charge the payment provider. That's `fake-payment/server.js`, which takes 300ms per charge, like a real one.
-3. Take one off the stock and save the order.
+1. Read the stock. If it's 0, answer "Sold out" (only a shortcut).
+2. Reserve a pair and save a "pending" order, in one transaction. Reserving is one statement,
+   `UPDATE products SET stock = stock - 1 WHERE id = ? AND stock > 0`, so two buyers can never get the same last pair.
+   If no row changed, answer "Sold out".
+3. Charge the payment provider. That's `fake-payment/server.js`, which takes 300ms per charge, like a real one.
+4. Paid: the order becomes "paid". Declined: "failed", and the pair goes back. No answer: it stays "pending" and keeps
+   its pair, because the provider might have charged.
 
-Nothing stops two buyers from reading the stock at the same moment. With 1 pair left, both see "1", both pay and both
-get an order, so the shop sells more than it has.
+Version 1 read the stock and took one off in two separate steps, with the payment in between, so it oversold. See
+RESULTS.md.
 
 ## Stack
 
@@ -58,6 +66,13 @@ docker compose run --rm --name webshop-k6 k6 run -e PEAK_VISITORS=5000 /scripts/
 ```
 
 Both stop by themselves once more than 5% of requests fail.
+
+To let the fake payment decline 20% of the payments (see RESULTS-v2.md):
+
+```bash
+FAIL_RATE=0.2 docker compose up -d payment
+docker compose up -d payment                  # back to normal
+```
 
 `slow-payment.js` needs a slow payment provider. Start it with a longer delay first and set it back afterwards:
 
