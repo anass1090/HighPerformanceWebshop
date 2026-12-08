@@ -1,28 +1,43 @@
+# Settings shared by the app and Horizon: same image, same code, same environment.
+x-laravel: &laravel
+  build: ./docker/php
+  user: '1000:1000'
+  volumes:
+    - ./src:/var/www/html
+  environment:
+    APP_ENV: local
+    APP_DEBUG: 'false'
+    APP_URL: https://shop.anass.test
+    APP_KEY: 'base64:Fc1BhtwbpLg4XYQHv2f11lMbM7wQV54AgTlVNLhEGUY='
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_DATABASE: webshop
+    DB_USERNAME: postgres
+    DB_PASSWORD: postgres
+    SESSION_DRIVER: file
+    CACHE_STORE: file
+    QUEUE_CONNECTION: redis
+    REDIS_HOST: redis
+    PAYMENT_URL: http://payment:4000
+    DB_PERSISTENT: ${DB_PERSISTENT:-false}
+    XDEBUG_MODE: ${XDEBUG_MODE:-off}
+    SERVER: ${SERVER:-octane} # octane or fpm
+    WORKERS: ${WORKERS:-5}    # Octane workers
+    OCTANE_SERVER: roadrunner
+    HORIZON_MIN_WORKERS: ${HORIZON_MIN_WORKERS:-1}  # queue workers when quiet
+    HORIZON_MAX_WORKERS: ${HORIZON_MAX_WORKERS:-20} # queue workers when busy
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_started
+    payment:
+      condition: service_started
+
 services:
   app:
-    build: ./docker/php
+    <<: *laravel
     container_name: webshop-app
-    user: '1000:1000'
-    volumes:
-      - ./src:/var/www/html
-    environment:
-      APP_ENV: local
-      APP_DEBUG: 'false'
-      APP_URL: https://shop.anass.test
-      APP_KEY: 'base64:Fc1BhtwbpLg4XYQHv2f11lMbM7wQV54AgTlVNLhEGUY='
-      DB_CONNECTION: pgsql
-      DB_HOST: postgres
-      DB_DATABASE: webshop
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
-      SESSION_DRIVER: file
-      CACHE_STORE: file
-      PAYMENT_URL: http://payment:4000
-      DB_PERSISTENT: ${DB_PERSISTENT:-false}
-      XDEBUG_MODE: ${XDEBUG_MODE:-off}
-      SERVER: ${SERVER:-octane} # octane or fpm
-      WORKERS: ${WORKERS:-5}    # Octane workers
-      OCTANE_SERVER: roadrunner
     # Octane (RoadRunner) or PHP-FPM. Both listen for the proxy on port 9000.
     command:
       - sh
@@ -31,11 +46,16 @@ services:
     networks:
       - default
       - omnifexit-network
-    depends_on:
-      postgres:
-        condition: service_healthy
-      payment:
-        condition: service_started
+
+  # Queue workers for the payments. Horizon adds and removes workers based on the queue (config/horizon.php).
+  horizon:
+    <<: *laravel
+    container_name: webshop-horizon
+    command: ['php', 'artisan', 'horizon']
+
+  redis:
+    image: redis:7-alpine
+    container_name: webshop-redis
 
   postgres:
     image: postgres:16-alpine

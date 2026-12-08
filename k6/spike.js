@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { waitForQueue, report } from './lib.js';
 
 // A product launch: from 0 to PEAK_VISITORS (500 unless you set it) in 10 seconds, all trying to buy, then everyone leaves again. Shows where
 // the shop starts giving errors or timing out.
@@ -28,10 +29,13 @@ export const options = {
   // Stop the test once more than 5% of requests fail: from there the shop is broken, more load shows nothing new.
   thresholds: {
     http_req_failed: [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '5s' }],
+    // Only here to list looking and ordering separately in the results.
+    'http_req_duration{name:look}': ['p(99)<60000'],
+    'http_req_duration{name:order}': ['p(99)<60000'],
   },
 };
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 402, 409));
+http.setResponseCallback(http.expectedStatuses(200, 201, 202, 402, 409));
 
 export function setup() {
   http.post(`${BASE_URL}/api/reset`, JSON.stringify({ stock: SET_STOCK }), {
@@ -40,21 +44,20 @@ export function setup() {
 }
 
 export default function () {
-  const look = http.get(`${BASE_URL}/api/product`, { timeout: '60s' });
+  const look = http.get(`${BASE_URL}/api/product`, { timeout: '60s', tags: { name: 'look' } });
   check(look, { 'looked': (r) => r.status === 200 });
 
   const order = http.post(`${BASE_URL}/api/order`, null, {
     headers: { Accept: 'application/json' },
     timeout: '60s',
+    tags: { name: 'order' },
   });
-  check(order, { 'ordered, declined or sold out': (r) => [201, 402, 409].includes(r.status) });
+  check(order, { 'ordered, declined or sold out': (r) => [201, 202, 402, 409].includes(r.status) });
 
   sleep(1);
 }
 
 export function teardown() {
-  const product = http.get(`${BASE_URL}/api/product`).json();
-  // Paid and pending orders both hold a pair. Every pair is either still in stock or in one of those orders.
-  const taken = product.orders + (product.pending || 0);
-  console.log(`Paid: ${product.orders}, pending: ${product.pending || 0}, failed: ${product.failed || 0} for ${SET_STOCK} pairs, stock left: ${product.stock}, oversold: ${Math.max(0, taken - SET_STOCK)}, pairs add up: ${product.stock + taken === SET_STOCK}`);
+  const { product, seconds } = waitForQueue(BASE_URL);
+  report(product, SET_STOCK, seconds);
 }

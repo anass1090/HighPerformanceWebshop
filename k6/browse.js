@@ -30,7 +30,7 @@ export const options = {
   },
 };
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 409));
+http.setResponseCallback(http.expectedStatuses(200, 201, 202, 409));
 
 export function setup() {
   http.post(`${BASE_URL}/api/reset`, JSON.stringify({ stock: SET_STOCK }), {
@@ -53,7 +53,7 @@ export default function () {
       tags: { type: 'buy' },
       timeout: '60s',
     });
-    check(order, { 'ordered': (r) => r.status === 201 });
+    check(order, { 'ordered': (r) => r.status === 201 || r.status === 202 });
   }
 }
 

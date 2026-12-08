@@ -141,8 +141,19 @@
                 });
                 const data = await res.json();
 
-                status.textContent = data.message || (res.ok ? 'Order confirmed.' : 'Order failed.');
-                status.className = 'text-center text-xs ' + (res.ok ? 'text-muted-foreground' : 'text-destructive');
+                if (res.status === 202) {
+                    // The pair is reserved; the payment happens in the queue. Ask until it's done.
+                    btn.textContent = 'Processing...';
+                    const final = await waitForOrder(data.order_id);
+                    const paid = final === 'paid';
+                    status.textContent = paid ? 'Order confirmed.' : final === 'failed'
+                        ? 'Payment failed, your pair was released.'
+                        : 'Still processing, check back later.';
+                    status.className = 'text-center text-xs ' + (paid ? 'text-muted-foreground' : 'text-destructive');
+                } else {
+                    status.textContent = data.message || 'Order failed.';
+                    status.className = 'text-center text-xs text-destructive';
+                }
             } catch (_) {
                 status.textContent = 'Something went wrong.';
                 status.className = 'text-center text-xs text-destructive';
@@ -150,6 +161,18 @@
                 delete btn.dataset.loading;
                 await fetchProduct();
             }
+        }
+
+        // Asks for the order's status every half second, for at most 30 seconds.
+        async function waitForOrder(id) {
+            for (let i = 0; i < 60; i++) {
+                await new Promise((r) => setTimeout(r, 500));
+                const res = await fetch('/api/orders/' + id);
+                if (!res.ok) continue;
+                const { status } = await res.json();
+                if (status !== 'pending') return status;
+            }
+            return 'pending';
         }
 
         async function resetStock() {

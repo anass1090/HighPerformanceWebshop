@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { waitForOrder } from './lib.js';
 
 // What happens to people who only look at the page while the payment provider is slow. Buyers and lookers run at
 // the same time; if the lookers' times go up with the payment delay, the buyers are blocking the whole shop.
@@ -27,10 +28,12 @@ export const options = {
   thresholds: {
     'http_req_duration{scenario:lookers}': ['p(99)<1000'],
     'http_req_duration{scenario:buyers}': ['p(99)<1000'],
+    'http_req_duration{name:order}': ['p(99)<1000'],
+    order_done: ['p(99)<1000'],
   },
 };
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 409));
+http.setResponseCallback(http.expectedStatuses(200, 201, 202, 409));
 
 export function setup() {
   http.post(`${BASE_URL}/api/reset`, JSON.stringify({ stock: SET_STOCK }), {
@@ -39,11 +42,18 @@ export function setup() {
 }
 
 export function buy() {
+  const startedAt = Date.now();
   const res = http.post(`${BASE_URL}/api/order`, null, {
     headers: { Accept: 'application/json' },
     timeout: '60s',
+    tags: { name: 'order' },
   });
-  check(res, { 'ordered': (r) => r.status === 201 });
+  check(res, { 'ordered': (r) => r.status === 201 || r.status === 202 });
+
+  // Version 4: the buyer waits on the page until the queue has paid the order.
+  if (res.status === 202) {
+    waitForOrder(BASE_URL, res.json('order_id'), startedAt);
+  }
 }
 
 export function look() {

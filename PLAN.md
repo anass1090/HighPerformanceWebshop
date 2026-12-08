@@ -18,7 +18,7 @@ with many visitors. Ideas we talked about:
 |---------|-------------------------------------------------|--------------------------------------------|
 | v2 ✓    | Atomic stock update + pending order             | No overselling                             |
 | v3 ✓    | Laravel Octane                                  | More requests per second                   |
-| v4      | Payment in a queue, run by Laravel Horizon      | Buyers don't hold up the shop              |
+| v4 ✓    | Payment in a queue, run by Laravel Horizon      | Buyers don't hold up the shop              |
 | v5      | Temporal for the order steps                    | No broken orders when a worker crashes     |
 | v6      | Kubernetes + KEDA                               | Scale up for a spike and back down after   |
 

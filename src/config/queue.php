@@ -69,7 +69,9 @@ return [
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
-            'block_for' => null,
+            // Wait on Redis for up to 5 seconds, so a new job is picked up right away. Without this (null) an idle
+            // worker sleeps 3 seconds before looking again, and every order waited for that.
+            'block_for' => 5,
             'after_commit' => false,
         ],
 

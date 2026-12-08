@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PaymentDeclined;
+use App\Jobs\ChargePayment;
+use App\Jobs\ConfirmOrder;
+use App\Jobs\ReleaseOrder;
 use App\Models\Order;
 use App\Models\Product;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Throwable;
 
 class ShopController extends Controller
 {
@@ -36,11 +41,10 @@ class ShopController extends Controller
     /**
      * POST /api/order
      *
-     * 1. Reserve a pair and save a pending order, together. The stock check and taking one off are a single UPDATE,
-     *    so two buyers can never get the same last pair.
-     * 2. Charge the payment provider, outside the transaction, so nobody waits behind someone else's payment.
-     * 3. Paid: mark the order paid. Refused: mark it failed and give the pair back. No answer: leave it pending and
-     *    keep the pair, because the provider might have charged.
+     * Saga step 1: reserve a pair and save a pending order, in one transaction. The stock check and taking one off
+     * are a single UPDATE, so two buyers can never get the same last pair. The payment happens later in the queue
+     * (ChargePayment, then ConfirmOrder), so this request doesn't wait for it. If the payment is declined, the
+     * chain's catch gives the pair back.
      */
     public function order(): JsonResponse
     {
@@ -71,47 +75,49 @@ class ShopController extends Controller
             return response()->json(['message' => 'Sold out'], 409);
         }
 
+        $orderId = $order->id;
+
         try {
-            $payment = Http::timeout(10)->post(config('services.payment.url').'/charge', [
-                'amount' => $order->amount_cents,
-                'order_id' => $order->id,
-            ]);
-        } catch (ConnectionException) {
-            // Timed out or no connection: we don't know whether the provider charged. Giving the pair back could sell
-            // it twice, so the order stays pending until someone checks it with the provider.
-            return response()->json([
-                'message' => 'We could not confirm your payment yet. Your order is pending.',
-                'order_id' => $order->id,
-            ], 504);
+            Bus::chain([
+                new ChargePayment($orderId),
+                new ConfirmOrder($orderId),
+            ])->onQueue('payments')->catch(function (Throwable $e) use ($orderId) {
+                // Declined: nothing was charged, so undo the reservation. Any other failure means we don't know
+                // whether the provider charged, so the order stays pending and keeps its pair.
+                if ($e instanceof PaymentDeclined) {
+                    ReleaseOrder::run($orderId);
+                }
+            })->dispatch();
+        } catch (Throwable $e) {
+            // The queue is down: nobody will charge this order, so give the pair back.
+            ReleaseOrder::run($orderId);
+            report($e);
+
+            return response()->json(['message' => 'Could not place the order, try again'], 503);
         }
 
-        if ($payment->clientError()) {
-            // The provider refused the payment, so nothing was charged: give the pair back.
-            DB::transaction(function () use ($order, $product) {
-                $order->update(['status' => 'failed']);
-                Product::whereKey($product->id)->increment('stock');
-            });
+        return response()->json([
+            'message' => 'Order received',
+            'order_id' => $orderId,
+            'status' => 'pending',
+        ], 202);
+    }
 
-            return response()->json(['message' => 'Payment failed', 'order_id' => $order->id], 402);
-        }
+    /** GET /api/orders/{id}: the page asks this until the order is paid or failed. */
+    public function orderStatus(int $id): JsonResponse
+    {
+        $order = Order::findOrFail($id);
 
-        if ($payment->failed()) {
-            // The provider itself had an error: like a timeout, we don't know if it charged.
-            return response()->json([
-                'message' => 'We could not confirm your payment yet. Your order is pending.',
-                'order_id' => $order->id,
-            ], 502);
-        }
-
-        $order->update(['status' => 'paid', 'payment_ref' => $payment->json('id')]);
-
-        return response()->json(['message' => 'Order placed', 'order_id' => $order->id], 201);
+        return response()->json(['order_id' => $order->id, 'status' => $order->status]);
     }
 
     /** POST /api/reset — deletes all orders and sets the stock, to start a load test from a known state. */
     public function reset(Request $request): JsonResponse
     {
         $stock = (int) $request->input('stock', 100);
+
+        // Jobs from the last test would otherwise run against the new orders.
+        Queue::connection('redis')->clear('payments');
 
         $product = Product::firstOrFail();
         $product->orders()->delete();

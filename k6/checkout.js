@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check } from 'k6';
+import { waitForOrder, waitForQueue, report } from './lib.js';
 
 const BASE_URL = __ENV.BASE_URL || 'https://shop.anass.test';
 
@@ -13,9 +14,14 @@ export const options = {
   scenarios: {
     checkout: { executor: 'per-vu-iterations', vus: BUYERS, iterations: TRIES_PER_BUYER, maxDuration: '2m' },
   },
+  // Only here to list these numbers separately in the results.
+  thresholds: {
+    'http_req_duration{name:order}': ['p(99)<60000'],
+    order_done: ['p(99)<60000'],
+  },
 };
 
-http.setResponseCallback(http.expectedStatuses(200, 201, 402, 409));
+http.setResponseCallback(http.expectedStatuses(200, 201, 202, 402, 409));
 
 export function setup() {
   http.post(`${BASE_URL}/api/reset`, JSON.stringify({ stock: SET_STOCK }), {
@@ -24,19 +30,24 @@ export function setup() {
 }
 
 export default function () {
+  const startedAt = Date.now();
   const res = http.post(`${BASE_URL}/api/order`, null, {
     headers: { Accept: 'application/json' },
     timeout: '60s',
+    tags: { name: 'order' },
   });
 
   check(res, {
-    'ordered, declined or sold out': (r) => [201, 402, 409].includes(r.status),
+    'ordered, declined or sold out': (r) => [201, 202, 402, 409].includes(r.status),
   });
+
+  // Version 4: wait like the page does, until the queue has paid or failed the order.
+  if (res.status === 202) {
+    waitForOrder(BASE_URL, res.json('order_id'), startedAt);
+  }
 }
 
 export function teardown() {
-  const product = http.get(`${BASE_URL}/api/product`).json();
-  // Paid and pending orders both hold a pair. Every pair is either still in stock or in one of those orders.
-  const taken = product.orders + (product.pending || 0);
-  console.log(`Paid: ${product.orders}, pending: ${product.pending || 0}, failed: ${product.failed || 0} for ${SET_STOCK} pairs, stock left: ${product.stock}, oversold: ${Math.max(0, taken - SET_STOCK)}, pairs add up: ${product.stock + taken === SET_STOCK}`);
+  const { product, seconds } = waitForQueue(BASE_URL);
+  report(product, SET_STOCK, seconds);
 }
