@@ -1,0 +1,14 @@
+{
+  "name": "HighPerformanceWebshop",
+  "dockerComposeFile": ["../docker-compose.yml", "docker-compose.yml"],
+  "service": "app",
+  "runServices": ["app", "postgres", "payment"],
+  "workspaceFolder": "/workspace",
+  "remoteUser": "dev",
+  "postCreateCommand": "cd src && composer install && npm install",
+  "customizations": {
+    "jetbrains": {
+      "backend": "PhpStorm"
+    }
+  }
+}

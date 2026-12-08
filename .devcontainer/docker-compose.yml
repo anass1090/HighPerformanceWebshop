@@ -1,0 +1,5 @@
+# Added on top of ../docker-compose.yml by devcontainer.json. Paths are relative to the project root.
+services:
+  app:
+    volumes:
+      - .:/workspace # the whole project (with .git), for PhpStorm. PHP-FPM still runs the code from /var/www/html.
