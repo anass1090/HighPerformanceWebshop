@@ -1,0 +1,5 @@
+# Laravel Octane starts RoadRunner with its own settings on top of this file.
+# Extra: also accept FastCGI on port 9000, like PHP-FPM, so OmniInfra's proxy works without changes.
+http:
+  fcgi:
+    address: tcp://0.0.0.0:9000

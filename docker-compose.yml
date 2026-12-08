@@ -20,6 +20,14 @@ services:
       PAYMENT_URL: http://payment:4000
       DB_PERSISTENT: ${DB_PERSISTENT:-false}
       XDEBUG_MODE: ${XDEBUG_MODE:-off}
+      SERVER: ${SERVER:-octane} # octane or fpm
+      WORKERS: ${WORKERS:-5}    # Octane workers
+      OCTANE_SERVER: roadrunner
+    # Octane (RoadRunner) or PHP-FPM. Both listen for the proxy on port 9000.
+    command:
+      - sh
+      - -c
+      - 'if [ "$$SERVER" = fpm ]; then exec php-fpm; else exec php artisan octane:start --host=0.0.0.0 --port=8000 --workers=$$WORKERS --log-level=warn; fi'
     networks:
       - default
       - omnifexit-network
