@@ -1,0 +1,13 @@
+# Builds video.mp4 from slides.html and script.md:
+#   docker compose -f presentation/docker-compose.yml run --rm build
+# Other voice: VOICE=en-GB-RyanNeural docker compose -f presentation/docker-compose.yml run --rm build
+services:
+  build:
+    build: .
+    image: webshop-presentation
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      VOICE: ${VOICE:-en-US-AndrewNeural}
+      RATE: ${RATE:-+0%}
+    volumes:
+      - .:/presentation

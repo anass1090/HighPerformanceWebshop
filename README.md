@@ -34,8 +34,9 @@ OmniInfra first. The queue dashboard is at https://shop.anass.test/horizon.
 ## Start
 
 ```bash
-docker compose up -d --build
-docker compose exec app composer install
+docker compose build
+docker compose run --rm --no-deps app composer install   # app and Horizon need vendor/ before they start
+docker compose up -d
 docker compose exec app php artisan migrate --seed
 ```
 

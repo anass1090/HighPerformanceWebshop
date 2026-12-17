@@ -102,3 +102,51 @@ docker compose up -d                                        # app, Horizon, Redi
 HORIZON_MIN_WORKERS=20 docker compose up -d horizon         # always 20 queue workers
 HORIZON_MAX_WORKERS=50 docker compose up -d horizon         # scale up to 50
 ```
+
+## Extra runs (14-12-2026)
+
+For the quality model ([QUALITY.md](QUALITY.md)): p99 with 18 web workers, failed requests at 5,000 visitors, and
+CPU per container. Same laptop, same code (ff13d56), same spike.js. The project18 containers were running but idle
+(under 2% CPU each).
+
+### spike.js: 0 to many visitors in 10 seconds, all trying to buy
+
+| Visitors | Web workers | Run | Median | p99   | Requests/s | Failed               | Oversold |
+|----------|-------------|-----|--------|-------|------------|----------------------|----------|
+| 2,500    | 18          | 1   | 191ms  | 516ms | 2,727      | 0%                   | 0        |
+| 2,500    | 18          | 2   | 234ms  | 398ms | 2,681      | 0%                   | 0        |
+| 2,500    | 5           | 1   | 669ms  | 940ms | 1,817      | 0%                   | 0        |
+| 5,000    | 5           | 1   | 1.58s  | 1.79s | 2,144      | 0%                   | 0        |
+| 5,000    | 5           | 2   | 1.84s  | 2.47s | 1,876      | 0.003% (2 of 76,840) | 0        |
+
+Every visitor got an answer in every run, all 100 pairs were paid, and the queue was empty right after the test.
+
+With 18 web workers p99 stays under 1 second (516ms and 398ms), like v3 on 18 workers (494ms). With 5 workers it's
+right at the edge: 1.02s in the first v4 run above, 940ms now.
+
+The 2 failed requests were both `GET /api/product` with "connection refused", in the same second, 3 seconds into
+the spike while visitors were still arriving. They never reached the proxy (nothing in its logs). k6 reaches
+shop.anass.test through Docker Desktop's host gateway (192.168.65.254), and that refused 2 new connections while
+thousands opened at once. So it's the test setup, not the shop.
+
+### CPU per container: spike.js at 2,500, 5 web workers
+
+`docker stats` about every 2 seconds during the run. 100% = 1 thread, the laptop has 18 (1,800%).
+
+| Container        | Average | Max  |
+|------------------|---------|------|
+| webshop-app      | 373%    | 470% |
+| webshop-postgres | 66%     | 89%  |
+| webshop-k6       | 70%     | 85%  |
+| omnifexit-proxy  | 52%     | 88%  |
+| webshop-horizon  | 8%      | 76%  |
+| webshop-redis    | 1%      | 6%   |
+| webshop-payment  | 0%      | 3%   |
+
+Everything together: about 650–740% during the peak, roughly 40% of the laptop.
+
+- **The 5 web workers are still the limit.** The app uses up to 470% (almost 5 full threads) while about 60% of the
+  laptop is idle. That's why 18 workers give about 50% more requests per second.
+- **The database is no longer a bottleneck:** 66% on average, against 195% in v1. v1 ran on my PC, so only the
+  direction counts, not the exact number.
+- v3 wasn't measured: that would mean switching the code back to v3.

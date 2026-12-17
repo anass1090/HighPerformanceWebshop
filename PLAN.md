@@ -7,9 +7,9 @@ with many visitors. Ideas we talked about:
 
 - **Scaling:** more workers, or tools like KEDA that add and remove workers based on load.
 - **Queues:** orders go into a queue first and a separate worker handles them.
-- **Saga:** split an order into steps, with an undo for each step if a later one fails. Either event-driven (each step
+- **Event-driven order steps:** split an order into steps, with an undo for each step if a later one fails. Either event-driven (each step
   triggers the next) or with an orchestrator that runs all steps, like Temporal.
-- **Transactions:** only work inside my own database, not across the payment provider. That's why sagas exist.
+- **Transactions:** only work inside my own database, not across the payment provider. That's why an order is split into steps, each with its own undo.
 - **Distributed:** with more containers, jobs can run twice and containers can disappear mid-order.
 
 ## Versions
@@ -28,7 +28,7 @@ One change per version, same k6 tests every time, and oversold has to stay 0.
 Workflow (inspired by Temporal, no extra server). Temporal is the industry standard, Frank suggested it, its web UI
 shows every step of every order, and its PHP SDK runs on RoadRunner, which v3 already uses.
 
-## Saga steps
+## Order steps
 
 | Step                    | Undo if a later step fails |
 |-------------------------|----------------------------|

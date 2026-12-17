@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>High-Performance Webshop</title>
+<!--
+  One <section id="sN"> per slide, 1920x1080. Open in a browser and add #s1, #s2 ... to preview a slide
+  (everything shows; animations only run in the build).
+
+  Animation, set on any element:
+    class="a"                 animate this element in
+    data-at="word"            ...when the voice says this word (from script.md, without punctuation).
+                              No data-at: at the start of the slide. Same word as the element before: a bit after it.
+    data-anim="rise"          rise (default), pop, fade, grow (bars, needs data-w="percent"), shoe
+    data-count="1876"         count up to this number (on the element or a child), data-dec="2" for decimals
+-->
+<style>
+  :root {
+    --bg: #0b0c10;
+    --panel: #15171d;
+    --line: #262932;
+    --text: #f4f3ef;
+    --muted: #8f929c;
+    --accent: #ff6b2c;
+    --accent2: #ffb02c;
+    --good: #3ecf8e;
+    --bad: #ff5a5f;
+    --edge: #f5b942;
+    --sans: "Inter", "DejaVu Sans", sans-serif;
+    --mono: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); width: 1920px; height: 1080px; overflow: hidden; }
+  body { font-family: var(--sans); color: var(--text); }
+
+  section {
+    display: none;
+    width: 1920px; height: 1080px;
+    padding: 90px 140px 200px;
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+    background:
+      radial-gradient(900px 600px at 100% 0%, rgba(255, 107, 44, 0.10), transparent 70%),
+      radial-gradient(700px 500px at 0% 100%, rgba(255, 176, 44, 0.05), transparent 70%);
+  }
+  section:target { display: flex; }
+  body:not(:has(section:target)) #s1 { display: flex; }
+
+  section::before {
+    content: attr(data-n);
+    position: absolute; right: 140px; top: 64px;
+    font: 500 22px var(--mono); color: var(--muted); letter-spacing: 0.1em;
+  }
+
+  .kicker { font: 600 26px var(--mono); color: var(--accent); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 22px; }
+  h2 { font-size: 84px; font-weight: 800; line-height: 1.02; letter-spacing: -0.035em; margin-bottom: 56px; }
+  h2 em { font-style: normal; color: var(--accent); }
+  .accent { color: var(--accent); }
+  .good { color: var(--good); }
+  .bad { color: var(--bad); }
+  .edge { color: var(--edge); }
+  .muted { color: var(--muted); }
+
+  .grid { display: grid; gap: 28px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 38px 42px; }
+  .card h3 { font-size: 36px; font-weight: 700; margin-bottom: 12px; letter-spacing: -0.01em; }
+  .card p { font-size: 27px; color: var(--muted); line-height: 1.45; }
+  .tag { font: 600 23px var(--mono); color: var(--accent); margin-bottom: 14px; }
+
+  .stat .num { font-size: 96px; font-weight: 800; letter-spacing: -0.045em; line-height: 1; white-space: nowrap; }
+  .stat .label { font-size: 27px; color: var(--muted); margin-top: 16px; line-height: 1.4; }
+
+  /* Subtitles */
+  #caption {
+    position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%);
+    max-width: 1500px; padding: 18px 34px; border-radius: 16px;
+    background: rgba(8, 9, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.07);
+    font: 600 40px/1.3 var(--sans); text-align: center; letter-spacing: -0.01em;
+    color: rgba(244, 243, 239, 0.38); white-space: nowrap;
+  }
+  #caption:empty { display: none; }
+  #caption .said { color: var(--text); }
+  #caption .now { color: var(--accent2); }
+
+  /* 1: hook */
+  #s1 { padding-top: 60px; }
+  #s1 .line { font-size: 132px; font-weight: 800; letter-spacing: -0.045em; line-height: 1.04; }
+  #s1 .line b { color: var(--accent); }
+  #s1 .question { font-size: 52px; font-weight: 500; color: var(--muted); margin-top: 30px; font-style: italic; }
+  #s1 .bottom { display: flex; align-items: center; gap: 22px; margin-top: 70px; }
+  #s1 .name { font-size: 48px; font-weight: 800; letter-spacing: -0.02em; margin-right: 18px; }
+  #s1 .pill { font: 600 28px var(--mono); padding: 14px 26px; border: 2px solid var(--line); border-radius: 999px; }
+  #s1 .shoe { position: absolute; right: 110px; top: 40%; transform: translateY(-50%); font-size: 380px; }
+
+  /* 2: arena */
+  #s2 .stack { display: flex; gap: 16px; margin-bottom: 44px; flex-wrap: wrap; }
+  #s2 .chip { font: 600 28px var(--mono); padding: 15px 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  #s2 .chip small { color: var(--muted); font-weight: 400; }
+  #s2 .grid { grid-template-columns: repeat(4, 1fr); }
+  #s2 .card .icon { font-size: 54px; margin-bottom: 18px; }
+
+  /* 3: rules */
+  #s3 .cols { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 90px; align-items: center; }
+  #s3 ul { list-style: none; }
+  #s3 li { font-size: 32px; padding: 15px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  #s3 li span { color: var(--muted); font: 400 22px var(--mono); align-self: center; }
+  #s3 .rules { display: flex; flex-direction: column; gap: 22px; }
+  #s3 .rule { display: flex; align-items: center; gap: 36px; background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--accent); border-radius: 18px; padding: 26px 36px; }
+  #s3 .rule .num { font-size: 70px; font-weight: 800; min-width: 260px; color: var(--accent); letter-spacing: -0.04em; white-space: nowrap; }
+  #s3 .rule .label { font-size: 30px; line-height: 1.3; }
+  #s3 .rule .label small { display: block; font-size: 24px; color: var(--muted); margin-top: 4px; }
+
+  /* 4: v1 */
+  #s4 .grid { grid-template-columns: repeat(4, 1fr); }
+  #s4 .num { color: var(--bad); font-size: 88px; }
+  #s4 .card { border-top: 4px solid var(--bad); }
+
+  /* 5: v2 */
+  #s5 pre {
+    font: 500 40px/1.6 var(--mono); background: var(--panel); border: 1px solid var(--line);
+    border-left: 6px solid var(--accent); border-radius: 18px; padding: 36px 52px; margin-bottom: 52px;
+  }
+  #s5 pre .k { color: var(--accent); }
+  #s5 pre .c { color: var(--muted); }
+  #s5 .row { display: flex; gap: 110px; align-items: flex-end; }
+  #s5 .zero .num { font-size: 150px; color: var(--good); }
+
+  /* 6: v3 */
+  #s6 .compare { display: flex; gap: 24px; margin-bottom: 52px; }
+  #s6 .compare div { font-size: 30px; padding: 18px 28px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+  #s6 .bars { display: flex; flex-direction: column; gap: 30px; }
+  #s6 .bar-row { display: grid; grid-template-columns: 380px 1fr; align-items: center; gap: 30px; }
+  #s6 .bar-name { font-size: 31px; font-weight: 600; }
+  #s6 .bar-name small { display: block; font-size: 23px; color: var(--muted); font-weight: 400; margin-top: 4px; }
+  #s6 .bar { height: 88px; min-width: 150px; border-radius: 12px; background: linear-gradient(90deg, var(--accent), var(--accent2)); display: flex; align-items: center; justify-content: flex-end; padding-right: 26px; font: 700 42px var(--mono); color: #111; }
+  #s6 .bar.old { background: #444752; color: var(--text); }
+  #s6 .note { margin-top: 30px; font-size: 25px; color: var(--muted); }
+
+  /* 7: v4 */
+  #s7 .flow { display: flex; align-items: stretch; margin-bottom: 60px; }
+  #s7 .step { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 30px 30px; }
+  #s7 .step h3 { font-size: 34px; margin-bottom: 8px; }
+  #s7 .step p { font-size: 24px; color: var(--muted); line-height: 1.4; }
+  #s7 .arrow { display: flex; align-items: center; padding: 0 16px; font-size: 44px; color: var(--accent); }
+  #s7 .row { display: flex; gap: 120px; }
+  #s7 .num .from { color: var(--bad); }
+  #s7 .num .to { color: var(--good); }
+  #s7 .num .sep { color: var(--muted); font-weight: 400; }
+
+  /* 8: scoreboard */
+  #s8 h2 { margin-bottom: 36px; }
+  #s8 table { width: 100%; border-collapse: collapse; font-size: 30px; }
+  #s8 th { text-align: left; font: 600 23px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 22px 16px; }
+  #s8 td { padding: 20px 22px; border-top: 1px solid var(--line); font-family: var(--mono); font-weight: 500; }
+  #s8 td:first-child { font-family: var(--sans); font-weight: 600; }
+  #s8 td small { display: block; font-size: 20px; color: var(--muted); font-family: var(--sans); font-weight: 400; margin-top: 4px; }
+  #s8 td:last-child { color: var(--muted); }
+
+  /* 9: lessons */
+  #s9 .grid { grid-template-columns: repeat(3, 1fr); }
+  #s9 .card { padding: 48px 46px; }
+  #s9 .card .n { font: 800 84px var(--sans); color: var(--accent); margin-bottom: 20px; line-height: 1; }
+  #s9 .card h3 { font-size: 42px; margin-bottom: 18px; }
+  #s9 .card p { font-size: 28px; }
+
+  /* 10: next */
+  #s10 .bottleneck { display: flex; align-items: center; gap: 30px; margin-bottom: 36px; font-size: 30px; }
+  #s10 .bottleneck .num { font-size: 72px; font-weight: 800; color: var(--bad); letter-spacing: -0.04em; }
+  #s10 .grid { grid-template-columns: repeat(2, 1fr); margin-bottom: 56px; }
+  #s10 .thanks { font-size: 90px; font-weight: 800; letter-spacing: -0.04em; }
+</style>
+</head>
+<body>
+
+<section id="s1" data-n="01">
+  <div class="line a" data-at="pairs"><b>100</b> pairs.</div>
+  <div class="line a" data-at="people"><b>10,000</b> people.</div>
+  <div class="line a" data-at="button"><b>1</b> button.</div>
+  <div class="question a" data-at="what">What could possibly go wrong?</div>
+  <div class="bottom">
+    <div class="name a" data-at="webshop">High-Performance <span class="accent">Webshop</span></div>
+    <div class="pill a" data-at="broke" data-anim="pop">broke it</div>
+    <div class="pill a" data-at="measured" data-anim="pop">measured it</div>
+    <div class="pill a" data-at="fixed" data-anim="pop">fixed it</div>
+  </div>
+  <div class="shoe a" data-at="sneakers" data-anim="shoe">👟</div>
+</section>
+
+<section id="s2" data-n="02">
+  <div class="kicker a">The setup</div>
+  <h2 class="a">The <em>arena</em></h2>
+  <div class="stack">
+    <div class="chip a" data-at="laravel" data-anim="pop">Laravel</div>
+    <div class="chip a" data-at="postgres" data-anim="pop">PostgreSQL</div>
+    <div class="chip a" data-at="fake" data-anim="pop">Fake payment <small>300 ms / charge</small></div>
+    <div class="chip a" data-at="k6" data-anim="pop">k6 <small>sends the crowd</small></div>
+  </div>
+  <div class="grid">
+    <div class="card a" data-at="fifty"><div class="icon">🥊</div><div class="tag">checkout.js</div><h3>Checkout</h3><p>50 buyers fight over 100 pairs</p></div>
+    <div class="card a" data-at="browse"><div class="icon">👀</div><div class="tag">browse.js</div><h3>Browse</h3><p>Visitors look around, 5% buy</p></div>
+    <div class="card a" data-at="spike"><div class="icon">📈</div><div class="tag">spike.js</div><h3>Spike</h3><p>0 to thousands in 10 seconds</p></div>
+    <div class="card a" data-at="bad"><div class="icon">🐌</div><div class="tag">slow-payment.js</div><h3>Bad day</h3><p>Every payment takes 2 seconds</p></div>
+  </div>
+</section>
+
+<section id="s3" data-n="03">
+  <div class="kicker a">Quality model · ISO/IEC 25010</div>
+  <h2 class="a">Three <em>rules</em></h2>
+  <div class="cols">
+    <ul>
+      <li class="a" data-at="qualities">Correctness <span>never oversell</span></li>
+      <li class="a" data-at="qualities">Time behaviour <span>p99, median</span></li>
+      <li class="a" data-at="qualities">Capacity <span>requests / s</span></li>
+      <li class="a" data-at="qualities">Fault tolerance <span>slow, declined</span></li>
+      <li class="a" data-at="qualities">Recoverability <span>worker crash</span></li>
+      <li class="a" data-at="qualities">Scalability <span>bursts</span></li>
+    </ul>
+    <div class="rules">
+      <div class="rule a" data-at="never"><div class="num">0</div><div class="label">pairs oversold<small>in every run</small></div></div>
+      <div class="rule a" data-at="answer"><div class="num">&lt; 1 s</div><div class="label">for 99% of visitors<small>p99 at 2,500 visitors</small></div></div>
+      <div class="rule a" data-at="handle"><div class="num">≥ 1,000</div><div class="label">requests per second<small>at 2,500 visitors</small></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="s4" data-n="04">
+  <div class="kicker a">Version 1 · the baseline</div>
+  <h2 class="a">Everything that could <em>go wrong</em></h2>
+  <div class="grid">
+    <div class="card stat a" data-at="sold"><div class="num">+<span data-count="4">4</span></div><div class="label">pairs that didn’t exist, sold in almost every test</div></div>
+    <div class="card stat a" data-at="maxed"><div class="num" data-count="380">380</div><div class="label">requests per second, then a wall</div></div>
+    <div class="card stat a" data-at="six"><div class="num" data-count="5969">5,969</div><div class="label">of 10,000 visitors never heard back</div></div>
+    <div class="card stat a" data-at="waited"><div class="num"><span data-count="3.08" data-dec="2">3.08</span> s</div><div class="label">just to look, while payments were slow</div></div>
+  </div>
+</section>
+
+<section id="s5" data-n="05">
+  <div class="kicker a">Version 2 · lesson one</div>
+  <h2 class="a">Correct <em>before</em> fast</h2>
+  <pre class="a" data-at="statement"><span class="k">UPDATE</span> products
+<span class="k">SET</span>    stock = stock - 1
+<span class="k">WHERE</span>  id = 1 <span class="k">AND</span> stock &gt; 0;   <span class="c">-- nothing left? sold out</span></pre>
+  <div class="row">
+    <div class="stat a" data-at="pending"><div class="num">pending</div><div class="label">order saved before paying</div></div>
+    <div class="stat a" data-at="declined"><div class="num"><span data-count="100">100</span>%</div><div class="label">of declined pairs back on the shelf</div></div>
+    <div class="stat zero a" data-at="zero" data-anim="pop"><div class="num">0</div><div class="label">oversold, in every test since</div></div>
+  </div>
+</section>
+
+<section id="s6" data-n="06">
+  <div class="kicker a">Version 3 · Laravel Octane</div>
+  <h2 class="a">Boot once, <em>stay awake</em></h2>
+  <div class="compare">
+    <div class="a" data-at="rebuilds"><span class="bad">✗</span> PHP-FPM boots the app for every request</div>
+    <div class="a" data-at="boots"><span class="good">✓</span> Octane boots once</div>
+  </div>
+  <div class="bars">
+    <div class="bar-row">
+      <div class="bar-name">v2 · PHP-FPM<small>5 workers</small></div>
+      <div class="bar old a" data-at="fortytwo" data-anim="grow" data-w="12.7"><span data-count="342">342</span></div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-name">v3 · Octane<small>5 workers</small></div>
+      <div class="bar a" data-at="nineteen" data-anim="grow" data-w="69.6"><span data-count="1876">1,876</span></div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-name">v3 · Octane<small>18 workers</small></div>
+      <div class="bar a" data-at="twentyseven" data-anim="grow" data-w="100"><span data-count="2695">2,695</span></div>
+    </div>
+  </div>
+  <div class="note">Requests per second at 2,500 visitors (spike.js)</div>
+</section>
+
+<section id="s7" data-n="07">
+  <div class="kicker a">Version 4 · payments in a queue</div>
+  <h2 class="a">Free the <em>workers</em></h2>
+  <div class="flow">
+    <div class="step a" data-at="reserves"><div class="tag">request</div><h3>Reserve</h3><p>Pending order, answer right away</p></div>
+    <div class="arrow a" data-at="queue" data-anim="fade">→</div>
+    <div class="step a" data-at="queue"><div class="tag">redis</div><h3>Queue</h3><p>Horizon: 1 to 20 workers</p></div>
+    <div class="arrow a" data-at="horizon" data-anim="fade">→</div>
+    <div class="step a" data-at="horizon"><div class="tag">ChargePayment</div><h3>Charge</h3><p>Idempotency key: never twice</p></div>
+    <div class="arrow a" data-at="horizon" data-anim="fade">→</div>
+    <div class="step a" data-at="horizon"><div class="tag">ConfirmOrder</div><h3>Paid</h3><p>Declined? Pair goes back</p></div>
+  </div>
+  <div class="row">
+    <div class="stat a" data-at="answers"><div class="num"><span class="to"><span data-count="13">13</span> ms</span></div><div class="label">to answer the buy button</div></div>
+    <div class="stat a" data-at="browsing"><div class="num"><span class="from">3 s</span> <span class="sep">→</span> <span class="to">5 ms</span></div><div class="label">to browse, while payments take 2 seconds</div></div>
+  </div>
+</section>
+
+<section id="s8" data-n="08">
+  <div class="kicker a">Back to the quality model</div>
+  <h2 class="a">The <em>scoreboard</em></h2>
+  <table>
+    <tr class="a" data-anim="fade"><th></th><th>v1</th><th>v2</th><th>v3</th><th>v4</th><th>Target</th></tr>
+    <tr class="a" data-at="oversold">
+      <td>Oversold</td>
+      <td class="bad">0–4</td><td class="good">0</td><td class="good">0</td><td class="good">0</td><td>0</td>
+    </tr>
+    <tr class="a" data-at="speed">
+      <td>Requests / s<small>2,500 visitors</small></td>
+      <td class="bad">382</td><td class="bad">342</td>
+      <td class="good">1,876<small>2,695 with 18 workers</small></td>
+      <td class="good">1,817–1,910<small>~2,700 with 18 workers</small></td>
+      <td>≥ 1,000</td>
+    </tr>
+    <tr class="a" data-at="within">
+      <td>p99<small>2,500 visitors</small></td>
+      <td class="bad">6.17 s</td><td class="bad">6.32 s</td>
+      <td class="bad">2.73 s<small class="good">494 ms with 18 workers</small></td>
+      <td class="edge">0.94–1.02 s<small class="good">398–516 ms with 18 workers</small></td>
+      <td>&lt; 1 s</td>
+    </tr>
+    <tr class="a" data-at="within">
+      <td>Browsing<small>payments take 2 s</small></td>
+      <td class="bad">3.08 s</td><td>–</td><td class="bad">3.03 s</td><td class="good">5 ms</td><td>&lt; 100 ms</td>
+    </tr>
+    <tr class="a" data-at="everyone">
+      <td>No answer<small>5,000 visitors</small></td>
+      <td class="bad">523 visitors</td><td>–</td><td class="good">0% failed</td><td class="good">0</td><td>everyone</td>
+    </tr>
+  </table>
+</section>
+
+<section id="s9" data-n="09">
+  <div class="kicker a">What I learned</div>
+  <h2 class="a">Taking these <em>with me</em></h2>
+  <div class="grid">
+    <div class="card a" data-at="measure"><div class="n">1</div><h3>Measure, don’t guess</h3><p>I was sure Laravel starting up was slow. It was the database connections.</p></div>
+    <div class="card a" data-at="errors"><div class="n">2</div><h3>Errors lie</h3><p>An overloaded shop doesn’t crash. It goes quiet. Watch the p99.</p></div>
+    <div class="card a" data-at="correct"><div class="n">3</div><h3>Correct first, fast second</h3><p>A faster shop just oversells faster.</p></div>
+  </div>
+</section>
+
+<section id="s10" data-n="10">
+  <div class="kicker a">Next</div>
+  <h2 class="a">What’s <em>next</em></h2>
+  <div class="bottleneck a" data-at="bottleneck">
+    <div class="num"><span data-count="470">470</span>%</div>
+    <div>CPU for 5 web workers, while about 60% of the laptop sits idle</div>
+  </div>
+  <div class="grid">
+    <div class="card a" data-at="temporal"><div class="tag">version 5</div><h3>Temporal</h3><p>The order steps, with an undo for every step. No broken orders when a worker crashes.</p></div>
+    <div class="card a" data-at="kubernetes"><div class="tag">version 6</div><h3>Kubernetes + KEDA</h3><p>Scale up when the drop hits, back down when it’s over.</p></div>
+  </div>
+  <div class="thanks a" data-at="thanks" data-anim="pop">Thanks for watching <span class="accent">👟</span></div>
+</section>
+
+<div id="caption"></div>
+
+<script>
+/* Used by build.py: set up a slide, then draw it at any time t (seconds). */
+(() => {
+  let items = [], chunks = [];
+  const caption = document.getElementById('caption');
+  const ease = p => 1 - Math.pow(1 - p, 3);
+  const back = p => 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);
+  const fmt = (v, dec) => v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const DUR = { rise: 0.6, pop: 0.5, fade: 0.5, grow: 1.1, shoe: 0.9 };
+  const COUNT = 1.2;  // seconds for a number to count up
+
+  window.slideCues = n => [...document.querySelectorAll(`#s${n} .a`)].map(el => el.dataset.at || null);
+
+  window.setup = (n, starts, captionChunks) => {
+    location.hash = `s${n}`;
+    chunks = captionChunks;
+    items = [...document.querySelectorAll(`#s${n} .a`)].map((el, i) => ({
+      el, start: starts[i], anim: el.dataset.anim || 'rise',
+      counts: [...(el.dataset.count ? [el] : []), ...el.querySelectorAll('[data-count]')],
+    }));
+  };
+
+  window.draw = t => {
+    const state = [];
+    for (const it of items) {
+      const p = Math.min(1, Math.max(0, (t - it.start) / DUR[it.anim]));
+      const e = ease(p), s = it.el.style;
+      if (it.anim === 'rise') { s.opacity = e; s.transform = `translateY(${(1 - e) * 40}px)`; }
+      if (it.anim === 'fade') { s.opacity = e; }
+      if (it.anim === 'pop') { s.opacity = Math.min(1, p * 2); s.transform = `scale(${0.6 + 0.4 * back(p)})`; }
+      if (it.anim === 'grow') { s.opacity = p > 0 ? 1 : 0; s.width = `${it.el.dataset.w * e}%`; }
+      if (it.anim === 'shoe') { s.opacity = Math.min(1, p * 2); s.transform = `translateY(-50%) translateX(${(1 - e) * 500}px) rotate(${(1 - back(p)) * -30}deg)`; }
+      const pc = it.anim === 'grow' ? p : Math.min(1, Math.max(0, (t - it.start) / COUNT));
+      for (const c of it.counts) {
+        c.textContent = fmt(+c.dataset.count * ease(pc), +(c.dataset.dec || 0));
+      }
+      state.push(p.toFixed(3), it.counts.length ? pc.toFixed(3) : '');
+    }
+    const chunk = chunks.find(c => t >= c.start && t < c.end);
+    let html = '';
+    if (chunk) {
+      let current = -1;
+      chunk.words.forEach((w, i) => { if (w.t <= t) current = i; });
+      html = chunk.words.map((w, i) => `<span class="${i < current ? 'said' : i === current ? 'now' : ''}">${w.text}</span>`).join(' ');
+    }
+    if (caption.innerHTML !== html) caption.innerHTML = html;
+    state.push(html);
+    return state.join('|');
+  };
+})();
+</script>
+</body>
+</html>
